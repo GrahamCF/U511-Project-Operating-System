@@ -1,9 +1,25 @@
 #include <ctime>
 #include "time.h"
+#include <iostream>
+using namespace std;
 
 // Bootsector is always placed at logical sector number zero
 // read it in an array and access its members or read it into a struct and access through struct
 struct BootSector_FAT16{
+    unsigned char Jump[3]; // 3 bytes or 24 bits
+    unsigned char OEM_identifier[8]; // 8 bytes or 64 bits
+    unsigned short num_of_Bytes_per_Sector; // 2 bytes
+    unsigned char num_of_Sectors_per_Cluster; // 1 byte
+    unsigned short num_of_Reserved_Sectors; // 2 bytes
+    unsigned char num_of_FATS; // 1 byte
+    unsigned short num_of_root_directory_entries; // 2 bytes 
+    unsigned short total_Sectors_logical_volume; // 2 bytes
+    unsigned char media_Descriptor_type; // 1 byte 
+    unsigned short num_of_Sectors_per_FAT; // 2 bytes 
+    unsigned short num_of_Sectors_per_Track; // 2 bytes
+    unsigned short num_of_sides_Storage_Media; // 2 bytes
+    unsigned int num_of_Hidden_Sectors; // 4 bytes
+    unsigned int large_Sector_Count; // 4 bytes
 
     unsigned char bios_drive_num; // 1 byte or 8 bits for the BIOS drive number
     unsigned char reserved1; // 8 bits for reserved future uses
@@ -81,11 +97,7 @@ DirectoryEntry Directory_entry[512];
 
 // Commands to modify the files 
 
-void CreateFile(unsigned char name[11], unsigned int filesize){
-
-if (filesize > 0xFFFFFFFF){ //4 bytes or 32 bits
-    "File size exceeded Maximum size of 4GB";
-}   
+void CreateFile(unsigned char name[11], unsigned int filesize){ 
 
 signed short free_cluster = 0xFFFF; // invalid cluster by default
 
@@ -119,7 +131,7 @@ x++; // for the next file to be created
 
 }
 
-void WriteFile( unsigned char name[11], unsigned char text[512]){
+void WriteFile( unsigned char name[11], unsigned char* text){
   
    bool Found = true; //initally the name found is true
    bool namewasFound = false; 
@@ -147,35 +159,50 @@ for(int i = 0; i < 512; i++){ // total directory entries
 
     currentdirectorysave = i;
     namewasFound = true;
-    Directory_entry[currentdirectorysave].filename;
-    
+    break;
+
     }
 
 }
 
-
-
 unsigned short currentcluster = Directory_entry[currentdirectory].firstcluster_low; 
+unsigned short lastcluster;
+
+
+
+for(int y = 0; y <= 512; y++){
+
+
+
 
 signed short free_cluster = 0xFFFF; // invalid cluster by default
 if ( (findFreeCluster() != 0xFFFF) ){ // if there is a free cluster set, if not skip
 
 free_cluster = findFreeCluster(); // next free cluster is what the first_cluster will start at for this new file 
+currentcluster = free_cluster;
+FAT_table[currentcluster];
+
 
 } 
-else {
-
-    "No free clusters available to continue writing";
-}
-
 
 
 }
 
-void ReadFile(unsigned char name[11]){}
+
+}
+
+char* ReadFile(unsigned char name[11]){}
 
 void DeleteFile(){}
 
 void ListFiles(){}
 
+public:
+
+Filesystem(){
+    int n = sizeof(BootSector_FAT16);
+    std::cout << n;
+}
+
 };
+
