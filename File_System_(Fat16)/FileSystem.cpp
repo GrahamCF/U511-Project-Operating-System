@@ -8,16 +8,16 @@ using namespace std;
 struct BootSector_FAT16{
     unsigned char Jump[3]; // 3 bytes or 24 bits
     unsigned char OEM_identifier[8]; // 8 bytes or 64 bits
-    unsigned short num_of_Bytes_per_Sector; // 2 bytes
-    unsigned char num_of_Sectors_per_Cluster; // 1 byte
-    unsigned short num_of_Reserved_Sectors; // 2 bytes
+    unsigned short Bytes_per_Sector = 512; // 2 bytes
+    unsigned char Sectors_per_Cluster = 1; // 1 byte
+    unsigned short Reserved_Sectors; // 2 bytes
     unsigned char num_of_FATS; // 1 byte
     unsigned short num_of_root_directory_entries; // 2 bytes 
     unsigned short total_Sectors_logical_volume; // 2 bytes
     unsigned char media_Descriptor_type; // 1 byte 
-    unsigned short num_of_Sectors_per_FAT; // 2 bytes 
-    unsigned short num_of_Sectors_per_Track; // 2 bytes
-    unsigned short num_of_sides_Storage_Media; // 2 bytes
+    unsigned short Sectors_per_FAT; // 2 bytes 
+    unsigned short Sectors_per_Track; // 2 bytes
+    unsigned short sides_Storage_Media; // 2 bytes
     unsigned int num_of_Hidden_Sectors; // 4 bytes
     unsigned int large_Sector_Count; // 4 bytes
 
@@ -27,7 +27,7 @@ struct BootSector_FAT16{
     unsigned int  volume_id;// 4 bytes / 32 bits for the volume ID
     unsigned char volume_label[11]; // 11 bytes or 88 bits for the volume label
     unsigned char fat_type_label[8]; // 8 bytes or 16 bits for the FAT type label 
-    unsigned char bootcode[448]; // 448 bytes 
+    unsigned char bootcode[448]; //  48 bytes 
     unsigned short boot_sector_signature ; // 2 bytes or 16 bits 
 
 } __attribute__((packed)) BootSector_FAT16;
@@ -42,6 +42,7 @@ unsigned int fat_sector = first_fat_sector + (fat_offset / sector_size);
 unsigned int ent_offset = fat_offset % sector_size;
 
 unsigned short table_value = *(unsigned short*)&FAT_table[ent_offset]; // info about next cluster in the chain
+
 
 struct DirectoryEntry { 
     // tells us how to set up the FAT16 table (starting at the first cluster of the chain/file)
@@ -82,13 +83,37 @@ unsigned short findFreeCluster(){
     if (free_cluster == 0x0000){
 
         return (unsigned short)i; // the next free cluster
-    }
+    } 
  
 }
 
  return 0xFFFF; // no free cluster was found (end of FAT16 table reached) 
 
  }
+
+ void SetFATEntry( unsigned short cluster, unsigned short value ){ // sets a cluster with the value of the next cluster
+
+fat_offset = cluster * 2 // each cluster gets 2 bytes 
+ent_offset = fat_offset % sector size; // Which FAT Sector has byte location
+
+FAT_Table[ent_offset] = value & 0xFF; // FAT table entry (1st byte)
+FAT_Table[ent_offset + 1] = (Value >> 8) & 0xFF; // FAT table entry (2nd byte) for a total of 2 bytes
+
+
+ }
+
+ unsigned short ReadFATEntry (unsigned short cluster){ // returns the value at a cluster
+
+    unsigned int fat_offset = cluster * 2; 
+    unsigned int ent_offset = fat_offset % sector_size;
+
+    return FAT_Table[ent_offset] |
+           FAT_Table[ent_offset + 1] >> 8;
+
+
+ }
+
+
 
  
 class Filesystem {
@@ -97,19 +122,8 @@ DirectoryEntry Directory_entry[512];
 
 // Commands to modify the files 
 
-void CreateFile(unsigned char name[11], unsigned int filesize){ 
+void CreateFile(unsigned char name[11]){ 
 
-signed short free_cluster = 0xFFFF; // invalid cluster by default
-
-if ( (findFreeCluster() != 0xFFFF) ){ // if there is a free cluster set, if not skip
-
-free_cluster = findFreeCluster(); // next free cluster is what the first_cluster will start at for this new file 
-
-} 
-else {
-
-    "No free clusters available to create a new file";
-}
 
 for(int i = 0; i < 11; i++){ // sets the name of file (traverses the name array inputed to set the file.entry name)
 Directory_entry[x].filename[i] = name[i];
@@ -120,7 +134,7 @@ Directory_entry[x].NT_reserved = 0x00;
 Directory_entry[x].firstcluster_high = 0x0000;
 Directory_entry[x].filesize = filesize; //size of file
 
-Directory_entry[x].firstcluster_low = free_cluster; // starting cluster 
+Directory_entry[x].firstcluster_low = 0; // starting cluster initilzed to 0 so FAT knows its a free cluster to use
 
 Directory_entry[x].creation_time = 0x00; 
 Directory_entry[x].timecreated = 0x0000; 
@@ -131,16 +145,16 @@ x++; // for the next file to be created
 
 }
 
-void WriteFile( unsigned char name[11], unsigned char* text){
+// size is in bytes
+
+void WriteFile( unsigned char name[11], unsigned int size, unsigned char* text ){
   
    bool Found = true; //initally the name found is true
-   bool namewasFound = false; 
    signed int currentdirectorysave = -1;
 
 for(int i = 0; i < 512; i++){ // total directory entries 
 
   Found = true; //initally the name found is true
-  namewasFound = false; 
   currentdirectorysave = -1;
 
     
@@ -155,47 +169,170 @@ for(int i = 0; i < 512; i++){ // total directory entries
 
   } 
 
-  if(Found){  // True the whole time
+  if(Found == true){  // True the whole time
 
     currentdirectorysave = i;
-    namewasFound = true;
+    currentdirectory = currentdirectorysave; // set the current directory to the correctly saved index 
     break;
 
     }
 
 }
 
-unsigned short currentcluster = Directory_entry[currentdirectory].firstcluster_low; 
-unsigned short lastcluster;
+Directory_entry[currentdirectory].firstcluster_low = findFreeCluster(); // finds a free cluster to use for lower
+unsigned short currentcluster = Directory_entry[currentdirectory].firstcluster_low; // lower 16 bits is used for current directory
+unsigned int clusters_needed = 1; // 1 cluster needed for one FAT entry (16 bits per entry)
 
+if(size > 512){ // size is greater than 512 bytes 
 
+    clusters_needed = 1 + (size / 512); // 512 bytes per cluster or sector size per cluster
 
-for(int y = 0; y <= 512; y++){
+}
 
+if(clusters_needed > 1){ // if clusters needed is greater than 1, create a chain
 
+for(int cluster = 1; cluster < clusters_needed; cluster++){ // based on the clusters needed or size of the text, Its connecting the clusters together like chains
 
+unsigned short nextcluster = findFreeCluster();
+SETFATEntry(current cluster, nextcluster);
 
-signed short free_cluster = 0xFFFF; // invalid cluster by default
-if ( (findFreeCluster() != 0xFFFF) ){ // if there is a free cluster set, if not skip
+currentcluster = nextcluster;
 
-free_cluster = findFreeCluster(); // next free cluster is what the first_cluster will start at for this new file 
-currentcluster = free_cluster;
-FAT_table[currentcluster];
+}
 
+}
 
-} 
+// After the loop the last cluster will be the current and point to the end (EOF)
+SetFATEntry(currentcluster, 0xFFFF); // 0xFFFF means end of the chain
 
 
 }
 
+char* ReadFile(unsigned char name[11]){
+
+ bool Found1 = true; //initally the name found is true
+ signed int currentdirectorysave1 = -1;
+
+for(int i = 0; i < 512; i++){ // total directory entries 
+
+  Found1 = true; //initally the name found is true
+  currentdirectorysave1 = -1;
+
+    
+    for(int k = 0; k < 11; k++){ // increment for the name comparison
+
+    if( Directory_entry[i].filename[k] != name[k] ){ // if the directory entry doesnt have the name then set to false else its true
+        
+        Found1 = false; 
+        break;
+
+    }
+
+  } 
+
+  if(Found1 = true){  // True the whole time
+
+    currentdirectorysave1 = i;
+    currentdirectory = currentdirectorysave1; // set the current directory to the correctly saved index 
+    break;
+
+    }
 
 }
 
-char* ReadFile(unsigned char name[11]){}
+unsigned short currentcluster = Directory_entry[currentdirectory].firstcluster_low;
 
-void DeleteFile(){}
 
-void ListFiles(){}
+if(currentcluster != 0xFFFF){ // goes through the chain of clusters until the end
+
+ReadFATEntry(currentcluster);
+unsigned short NextclusterRead = ReadFATEntry(currentcluster);
+ReadFATEntry(NextClusterRead);
+
+currentcluster = NextClusterRead;
+
+}
+
+}
+
+void DeleteFile(){
+
+ bool Found2 = true; //initally the name found is true
+ signed int currentdirectorysave2 = -1;
+
+for(int i = 0; i < 512; i++){ // total directory entries 
+
+  Found2 = true; //initally the name found is true
+  currentdirectorysave2 = -1;
+
+    
+    for(int k = 0; k < 11; k++){ // increment for the name comparison
+
+    if( Directory_entry[i].filename[k] != name[k] ){ // if the directory entry doesnt have the name then set to false else its true
+        
+        Found2 = false; 
+        break;
+
+    }
+
+  } 
+
+  if(Found2 = true){  // True the whole time
+
+    currentdirectorysave2 = i;
+    currentdirectory = currentdirectorysave2; // set the current directory to the correctly saved index 
+    break;
+
+    }
+
+}
+
+unsigned short currentcluster = Directory_entry[currentdirectory].firstcluster_low;
+
+
+while(currentcluster != 0xFFFF){ // goes through the chain of clusters until the end
+
+ReadFATEntry(currentcluster);
+unsigned short NextclusterRead = ReadFATEntry(currentcluster);
+ReadFATEntry(NextClusterRead);
+SetFATEntry(currentcluster,0x0000); 
+
+
+currentcluster = NextClusterRead;
+SetFATEntry(NextClusterRead,0x0000); // could be 0xE5 (deleted) or 0x00 (unused). Im using 0x00 so itll be easier to create new clusters
+
+}
+
+SetFATEntry(currentcluster,0x0000);   // at the end set current/last to be 0 as well
+
+
+}
+
+void ListFiles(){
+
+    for(int i = 0; i < 512; i++){ // 512 entries for Directory entries
+
+        if( Directory_entry[i].filename != 0x00 && Directory_entry[i].filename != 0xE5){  // prints out all important information for files that exist (not unsued and not deleted)
+
+        cout >> " Filename: ";
+
+         for(int k = 0; k < 11; k++){
+
+        cout >> Directory_entry[i].filename[k]; }
+
+        cout >> " Creation time: " >> Directory_entry[i].creation_time;
+        cout >> " Time created: " >> Directory_entry[i].timecreated;
+        cout >> " Date created: " >> Directory_entry[i].datecreated;
+        cout >> " Last Accessed Date: " >> Directory_entry[i].lastaccessed_date;
+        cout >> " Filesize: " >> Directory_entry[i].filesize;
+        cout >> "\n";
+
+      }
+           
+    }
+
+   
+}
 
 public:
 
